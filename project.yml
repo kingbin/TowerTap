@@ -11,6 +11,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: local.tablo.prototype
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
     info:
       path: TabloApp/Info.plist
@@ -39,11 +40,12 @@ targets:
     platform: tvOS
     sources:
       - path: TabloApp
-        excludes: [Info.plist]
+        excludes: [Info.plist, Assets.xcassets]
       - TabloTV
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: local.tablo.prototype.tv
+        ASSETCATALOG_COMPILER_APPICON_NAME: App Icon
     info:
       path: TabloTV/Info.plist
       properties:

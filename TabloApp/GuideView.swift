@@ -12,6 +12,7 @@ struct GuideAiring: Decodable, Identifiable {
     let seriesPath: String?
     let airingDetails: Details?
     let schedule: RecordingSchedule?
+    let episode: Entry.Episode?
 
     var id: String { path }
 }
@@ -25,6 +26,7 @@ struct GuideView: View {
         let end: Date
         let channel: Entry
         let recording: RecordingTarget
+        let episode: Entry.Episode?
     }
 
     @State private var paths: [String] = []
@@ -42,7 +44,9 @@ struct GuideView: View {
             List {
                 ForEach(programs.filter(matchesSearch)) { program in
                     NavigationLink {
-                        PlaybackView(entry: program.channel)
+                        PlaybackView(entry: program.channel, programs: programs.filter { $0.channel.path == program.channel.path }.map {
+                            PlaybackProgram(title: $0.title, start: $0.start, end: $0.end, episode: $0.episode, recording: $0.recording)
+                        })
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack {
@@ -129,7 +133,7 @@ struct GuideView: View {
                     guard end > now else { return nil }
                     return Program(
                         id: airing.id, title: title, start: start, end: end, channel: channel,
-                        recording: RecordingTarget(airing: airing, title: title, end: end)
+                        recording: RecordingTarget(airing: airing, title: title, end: end), episode: airing.episode
                     )
                 }
                 let knownIDs = Set(programs.map(\.id))

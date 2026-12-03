@@ -1,6 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-labelledby="title">
   <title id="title">TowerTap broadcast tower</title>
-  <path fill="#0b1531" d="M0 0h1024v1024H0z"/>
+  <defs>
+    <linearGradient id="sky" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="850">
+      <stop offset="0%" stop-color="#14214d"/>
+      <stop offset="54%" stop-color="#495b9a"/>
+      <stop offset="100%" stop-color="#efa58f"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#sky)"/>
+  <path fill="#f8bd9d" opacity=".6" d="M0 840Q512 585 1024 840V1024H0Z"/>
+  <path fill="#182647" d="M0 860Q512 605 1024 860V1024H0Z"/>
+  <path fill="#111d3c" d="M0 976Q512 758 1024 976V1024H0Z"/>
   <g fill="none" stroke="#57e8ff" stroke-linecap="round" stroke-width="19">
     <path d="M414 151a92 92 0 0 0 0 116m196-116a92 92 0 0 1 0 116"/>
     <path d="M366 121a138 138 0 0 0 0 176m292-176a138 138 0 0 1 0 176" opacity=".67"/>
@@ -11,11 +21,11 @@
   <g fill="none" stroke="#2164ab" stroke-width="21" stroke-linejoin="round">
     <path d="M421 485h182M355 610l157-125 157 125M294 725h436M312 692l200 165 200-165"/>
   </g>
+  <path fill="#38e6ff" d="M382 536h260v53H540v273h-56V589H382z"/>
   <g fill="none" stroke="#269eea" stroke-width="32" stroke-linecap="round">
     <line x1="512" y1="312" x2="233" y2="842"/>
     <line x1="512" y1="312" x2="791" y2="842"/>
   </g>
-  <path fill="#38e6ff" d="M400 536h224v53h-84v273h-56V589h-84z"/>
   <rect x="477" y="295" width="70" height="32" rx="8" fill="#58caff"/>
   <g fill="#2a98f5">
     <rect x="200" y="830" width="69" height="32" rx="8"/>

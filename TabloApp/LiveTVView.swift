@@ -2,14 +2,6 @@ import SwiftUI
 
 #if os(iOS)
 struct LiveTVView: View {
-    private struct Program: Identifiable {
-        let id: String
-        let title: String
-        let start: Date
-        let end: Date
-        let recording: RecordingTarget
-    }
-
     private static let slotDuration: TimeInterval = 1_800
     private let slotWidth: CGFloat = 118
     private let slotCount = 8
@@ -19,7 +11,7 @@ struct LiveTVView: View {
     private let client = TabloClient()
 
     @State private var channels: [Entry] = []
-    @State private var schedule: [String: [Program]] = [:]
+    @State private var schedule: [String: [PlaybackProgram]] = [:]
     @State private var windowStart = Date()
     @State private var loading = false
     @State private var message: String?
@@ -69,7 +61,7 @@ struct LiveTVView: View {
 
             ForEach(channels) { channel in
                 NavigationLink {
-                    PlaybackView(entry: channel)
+                    PlaybackView(entry: channel, programs: schedule[channel.path] ?? [])
                 } label: {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(channel.channelNumber ?? "TV")
@@ -134,7 +126,7 @@ struct LiveTVView: View {
                 let until = min(program.end, windowEnd)
                 let width = max(1, position(until) - position(from) - 2)
                 NavigationLink {
-                    PlaybackView(entry: channel)
+                    PlaybackView(entry: channel, programs: schedule[channel.path] ?? [])
                 } label: {
                     Text(program.title)
                         .font(.subheadline.weight(.medium))
@@ -187,7 +179,7 @@ struct LiveTVView: View {
             channels = lineup
 
             let airings: [String] = try await client.fetch("/guide/airings", timeout: 35)
-            var result: [String: [Program]] = [:]
+            var result: [String: [PlaybackProgram]] = [:]
             for offset in stride(from: 0, to: airings.count, by: 30) {
                 let page = Array(airings[offset..<min(offset + 30, airings.count)])
                 let entries = try await client.guideAirings(for: page)
@@ -203,8 +195,8 @@ struct LiveTVView: View {
                     else { continue }
                     let finishes = begins.addingTimeInterval(Double(duration))
                     guard finishes > start else { continue }
-                    result[channel.path, default: []].append(Program(
-                        id: item.id, title: title, start: begins, end: finishes,
+                    result[channel.path, default: []].append(PlaybackProgram(
+                        title: title, start: begins, end: finishes, episode: item.episode,
                         recording: RecordingTarget(airing: item, title: title, end: finishes)
                     ))
                 }

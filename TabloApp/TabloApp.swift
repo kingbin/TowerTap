@@ -356,6 +356,7 @@ struct LibraryView: View {
 
 struct PlaybackView: View {
     let entry: Entry
+    var programs: [PlaybackProgram] = []
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
@@ -366,60 +367,84 @@ struct PlaybackView: View {
     @State private var playbackStart: Double?
     @State private var resumePrompt = false
     @State private var finished = false
+    @State private var showControls = false
 
     private var isRecording: Bool { entry.path.hasPrefix("/recordings/") }
 
     var body: some View {
         let landscape = verticalSizeClass == .compact
-        let showDetails = isRecording && !landscape
-        VStack(spacing: 0) {
-            ZStack {
-                Color.black
-                if let player {
-                    VideoPlayer(player: player)
+        let showDetails = !landscape
+        GeometryReader { viewport in
+            VStack(spacing: 0) {
+                ZStack {
+                    Color.black
+                    if let player {
+                        PlaybackSurface(player: player)
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.18)) { showControls.toggle() }
+                        } label: {
+                            Color.clear.contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(showControls ? "Hide playback controls" : "Show playback controls")
+                    }
+                    if let status {
+                        VStack(spacing: 12) {
+                            Text(status)
+                            if let playbackStart, playbackStart > 0 {
+                                Button("Start from Beginning") { self.playbackStart = 0 }
+                            }
+                        }
+                        .padding()
+                    } else if player == nil && !resumePrompt {
+                        ProgressView("Opening stream…")
+                    }
                 }
-                if let status {
-                    VStack(spacing: 12) {
-                        Text(status)
-                        if let playbackStart, playbackStart > 0 {
-                            Button("Start from Beginning") { self.playbackStart = 0 }
+                .frame(
+                    width: viewport.size.width,
+                    height: landscape ? viewport.size.height : viewport.size.width * 0.75
+                )
+                .clipped()
+                .overlay {
+                    if let player, status == nil {
+                        TimelineView(.periodic(from: .now, by: 15)) { context in
+                            let onNow = currentProgram(at: context.date)
+                            PlaybackTransport(
+                                player: player, live: !isRecording, programStarts: programs.map(\.start),
+                                title: onNow.map { "\(entry.title) · \($0.title)" } ?? entry.title,
+                                landscape: landscape, close: { dismiss() },
+                                hide: { withAnimation(.easeInOut(duration: 0.18)) { showControls = false } }
+                            )
+                        }
+                        .opacity(showControls ? 1 : 0)
+                        .allowsHitTesting(showControls)
+                        .accessibilityHidden(!showControls)
+                    }
+                }
+
+                if showDetails {
+                    ScrollView {
+                        if isRecording {
+                            EpisodeDetails(entry: entry, progress: history.progress(for: entry), expanded: true)
+                                .padding(20)
+                        } else {
+                            TimelineView(.periodic(from: .now, by: 15)) { context in
+                                LiveProgramDetails(channel: entry, program: currentProgram(at: context.date))
+                                    .padding(20)
+                                    .background(TabloStyle.surface, in: RoundedRectangle(cornerRadius: 14))
+                                    .padding(12)
+                            }
                         }
                     }
-                    .padding()
-                } else if player == nil && !resumePrompt {
-                    ProgressView("Opening stream…")
+                    .frame(maxHeight: .infinity)
+                    .background(TabloStyle.background)
                 }
-            }
-            .frame(maxHeight: showDetails ? 240 : .infinity)
-            .ignoresSafeArea(landscape ? .all : [])
-
-            if showDetails {
-                ScrollView {
-                    EpisodeDetails(entry: entry, progress: history.progress(for: entry), expanded: true)
-                        .padding(20)
-                }
-                .frame(maxHeight: .infinity)
-                .background(TabloStyle.background)
             }
         }
+        .ignoresSafeArea(.container, edges: landscape ? .all : [])
         .background(Color.black.ignoresSafeArea())
-        .overlay(alignment: .topLeading) {
-            if landscape {
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "chevron.backward")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 44, height: 44)
-                        .background(.black.opacity(0.62), in: Circle())
-                }
-                .accessibilityLabel("Back")
-                .padding(8)
-            }
-        }
         .navigationTitle(entry.title)
-        .navigationBarTitleDisplayMode(.inline)
+        .tabloBars()
         .toolbar(landscape ? .hidden : .visible, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .statusBarHidden(landscape)
@@ -470,6 +495,10 @@ struct PlaybackView: View {
             }
             player = nil
         }
+    }
+
+    private func currentProgram(at date: Date) -> PlaybackProgram? {
+        programs.first { $0.start <= date && $0.end > date }
     }
 
     private func saveProgress() {

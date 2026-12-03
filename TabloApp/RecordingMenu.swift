@@ -51,41 +51,27 @@ extension TabloClient {
 
 #if os(iOS)
 extension View {
-    func recordingMenu(_ target: RecordingTarget) -> some View {
-        modifier(RecordingMenu(target: target))
+    func recordingMenu(_ target: RecordingTarget, visibleButton: Bool = false) -> some View {
+        modifier(RecordingMenu(target: target, visibleButton: visibleButton))
     }
 }
 
 private struct RecordingMenu: ViewModifier {
     let target: RecordingTarget
+    let visibleButton: Bool
     @State private var saving = false
     @State private var airingScheduled = false
     @State private var seriesScheduled = false
     @State private var feedback: String?
 
     func body(content: Content) -> some View {
-        content
-            .contextMenu {
-                if target.end > Date() && target.canRecordAiring {
-                    let scheduled = target.isScheduled || airingScheduled
-                    Button {
-                        Task { await recordAiring() }
-                    } label: {
-                        Label(scheduled ? "Airing Scheduled" : "Record This Airing",
-                              systemImage: scheduled ? "checkmark" : "record.circle")
-                    }
-                    .disabled(saving || scheduled)
-                }
-                if let seriesPath = target.validSeriesPath {
-                    Button {
-                        Task { await recordSeries(seriesPath) }
-                    } label: {
-                        Label(seriesScheduled ? "Series Scheduled" : "Record Series (All Episodes)",
-                              systemImage: seriesScheduled ? "checkmark" : "rectangle.stack.badge.plus")
-                    }
-                    .disabled(saving || seriesScheduled)
-                }
+        Group {
+            if visibleButton {
+                Menu { actions } label: { content }
+            } else {
+                content.contextMenu { actions }
             }
+        }
             .alert(target.title, isPresented: Binding(
                 get: { feedback != nil },
                 set: { if !$0 { feedback = nil } }
@@ -94,6 +80,29 @@ private struct RecordingMenu: ViewModifier {
             } message: {
                 Text(feedback ?? "")
             }
+    }
+
+    @ViewBuilder
+    private var actions: some View {
+        if target.end > Date() && target.canRecordAiring {
+            let scheduled = target.isScheduled || airingScheduled
+            Button {
+                Task { await recordAiring() }
+            } label: {
+                Label(scheduled ? "Airing Scheduled" : "Record This Airing",
+                      systemImage: scheduled ? "checkmark" : "record.circle")
+            }
+            .disabled(saving || scheduled)
+        }
+        if let seriesPath = target.validSeriesPath {
+            Button {
+                Task { await recordSeries(seriesPath) }
+            } label: {
+                Label(seriesScheduled ? "Series Scheduled" : "Record Series (All Episodes)",
+                      systemImage: seriesScheduled ? "checkmark" : "rectangle.stack.badge.plus")
+            }
+            .disabled(saving || seriesScheduled)
+        }
     }
 
     private func recordAiring() async {
