@@ -83,31 +83,24 @@ struct TVSchedule: View {
 
     var body: some View {
         NavigationStack {
-            TVPage(title: title) {
-                if showsUpcoming {
-                    LazyVStack(spacing: 18) {
-                        ForEach(lineup.channels) { channel in
-                            guideRow(channel)
-                        }
-                    }
-                } else {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 26), count: 4), spacing: 24) {
-                        ForEach(lineup.channels) { channel in
-                            Button {
-                                playing = channel
-                            } label: {
-                                channelLabel(channel, showProgram: true)
-                                    .frame(maxWidth: .infinity, minHeight: 110, alignment: .leading)
-                                    .padding(20)
+            GeometryReader { viewport in
+                TVPage(title: title) {
+                    if showsUpcoming {
+                        LazyVStack(spacing: 18) {
+                            ForEach(lineup.channels) { channel in
+                                guideRow(channel)
                             }
-                            .buttonStyle(.card)
+                        }
+                    } else if !lineup.channels.isEmpty {
+                        TVLiveGrid(width: max(400, viewport.size.width - 152)) { channel in
+                            playing = channel
                         }
                     }
-                }
 
-                TVLoadStatus(loading: lineup.loading, error: lineup.error,
-                             empty: lineup.channels.isEmpty ? "No channels found." : nil) {
-                    await lineup.load(force: true)
+                    TVLoadStatus(loading: lineup.loading, error: lineup.error,
+                                 empty: lineup.channels.isEmpty ? "No channels found." : nil) {
+                        await lineup.load(force: true)
+                    }
                 }
             }
             .fullScreenCover(item: $playing) { TVPlayback(entry: $0) }
@@ -120,7 +113,7 @@ struct TVSchedule: View {
             Button {
                 playing = channel
             } label: {
-                channelLabel(channel, showProgram: false)
+                Text(channel.title).font(.headline)
                     .frame(width: 220, height: 95, alignment: .leading)
                     .padding(.horizontal, 18)
             }
@@ -148,14 +141,124 @@ struct TVSchedule: View {
         .focusSection()
     }
 
-    private func channelLabel(_ channel: Entry, showProgram: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(channel.title).font(.headline)
-            if showProgram,
-               let program = lineup.programs[channel.path]?.first(where: { $0.start <= Date() && $0.end > Date() }) {
-                Text(program.title).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+}
+
+private struct TVLiveGrid: View {
+    private let slots = 6
+    private let slotSeconds: TimeInterval = 1_800
+    private let railWidth: CGFloat = 180
+    private let rowHeight: CGFloat = 74
+    private let headerHeight: CGFloat = 48
+
+    @Environment(TVLineup.self) private var lineup
+    let width: CGFloat
+    let tune: (Entry) -> Void
+
+    private var timelineWidth: CGFloat { width - railWidth }
+    private var slotWidth: CGFloat { timelineWidth / CGFloat(slots) }
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            let seconds = context.date.timeIntervalSinceReferenceDate
+            let start = Date(timeIntervalSinceReferenceDate: floor(seconds / slotSeconds) * slotSeconds)
+            let end = start.addingTimeInterval(Double(slots) * slotSeconds)
+
+            LazyVStack(alignment: .leading, spacing: 8, pinnedViews: [.sectionHeaders]) {
+                Section {
+                    ForEach(lineup.channels) { channel in
+                        HStack(spacing: 0) {
+                            channelButton(channel)
+                            programLane(channel, start: start, end: end, now: context.date)
+                        }
+                        .focusSection()
+                    }
+                } header: {
+                    timeRuler(start)
+                }
+            }
+            .frame(width: width, alignment: .leading)
+        }
+    }
+
+    private func timeRuler(_ start: Date) -> some View {
+        HStack(spacing: 0) {
+            Text(start.formatted(.dateTime.weekday(.abbreviated)))
+                .frame(width: railWidth, alignment: .leading)
+            ForEach(0..<slots, id: \.self) { slot in
+                Text(start.addingTimeInterval(Double(slot) * slotSeconds), format: .dateTime.hour().minute())
+                    .padding(.leading, 12)
+                    .frame(width: slotWidth, alignment: .leading)
             }
         }
+        .font(.caption.weight(.semibold).monospacedDigit())
+        .foregroundStyle(.secondary)
+        .frame(height: headerHeight)
+        .background(TabloStyle.background)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private func channelButton(_ channel: Entry) -> some View {
+        Button { tune(channel) } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(channel.channelNumber ?? "TV").font(.headline.monospacedDigit())
+                Text(channel.channel?.callSign ?? channel.channelName ?? "")
+                    .font(.caption2).lineLimit(1).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 12)
+            .frame(width: railWidth - 10, height: rowHeight, alignment: .leading)
+        }
+        .buttonStyle(.card)
+        .frame(width: railWidth, alignment: .leading)
+        .accessibilityLabel(channel.title)
+        .accessibilityHint("Watch this channel live")
+    }
+
+    private func programLane(_ channel: Entry, start: Date, end: Date, now: Date) -> some View {
+        let programs = (lineup.programs[channel.path] ?? []).filter { $0.start < end && $0.end > start }
+        return ZStack(alignment: .leading) {
+            HStack(spacing: 0) {
+                ForEach(0..<slots, id: \.self) { _ in
+                    Rectangle()
+                        .fill(TabloStyle.surface.opacity(0.4))
+                        .padding(.trailing, 2)
+                        .frame(width: slotWidth)
+                }
+            }
+            .accessibilityHidden(true)
+
+            if programs.isEmpty {
+                Text(lineup.loading ? "Loading listings…" : "No listings")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 12)
+            }
+
+            ForEach(programs) { program in
+                let leading = position(max(start, program.start), from: start)
+                let trailing = position(min(end, program.end), from: start)
+                let tileWidth = max(0, trailing - leading - 5)
+                if tileWidth >= 24 {
+                    Button { tune(channel) } label: {
+                        Text(program.title)
+                            .font(.system(size: 25, weight: program.start <= now && program.end > now ? .semibold : .medium))
+                            .lineLimit(2)
+                            .padding(.horizontal, tileWidth >= 60 ? 12 : 3)
+                            .frame(width: tileWidth, height: rowHeight, alignment: .leading)
+                            .clipped()
+                    }
+                    .buttonStyle(.card)
+                    .accessibilityLabel("\(program.title), \(channel.title)")
+                    .accessibilityValue(program.start.formatted(.dateTime.hour().minute()))
+                    .accessibilityHint("Watch this channel live")
+                    .offset(x: leading + 2)
+                }
+            }
+        }
+        .frame(width: timelineWidth, height: rowHeight, alignment: .leading)
+    }
+
+    private func position(_ date: Date, from start: Date) -> CGFloat {
+        CGFloat(date.timeIntervalSince(start) / slotSeconds) * slotWidth
     }
 }
 
