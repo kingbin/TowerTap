@@ -3,6 +3,8 @@ import AVKit
 import SwiftUI
 
 #if os(iOS)
+import MediaPlayer
+
 @main
 struct TabloApp: App {
     @State private var history = PlaybackHistory()
@@ -368,6 +370,7 @@ struct PlaybackView: View {
     @State private var resumePrompt = false
     @State private var finished = false
     @State private var showControls = false
+    @State private var controlTimeout: UUID?
 
     private var isRecording: Bool { entry.path.hasPrefix("/recordings/") }
 
@@ -381,7 +384,7 @@ struct PlaybackView: View {
                     if let player {
                         PlaybackSurface(player: player)
                         Button {
-                            withAnimation(.easeInOut(duration: 0.18)) { showControls.toggle() }
+                            setControlsVisible(!showControls)
                         } label: {
                             Color.clear.contentShape(Rectangle())
                         }
@@ -413,7 +416,10 @@ struct PlaybackView: View {
                                 player: player, live: !isRecording, programStarts: programs.map(\.start),
                                 title: onNow.map { "\(entry.title) · \($0.title)" } ?? entry.title,
                                 landscape: landscape, close: { dismiss() },
-                                hide: { withAnimation(.easeInOut(duration: 0.18)) { showControls = false } }
+                                hide: { setControlsVisible(false) },
+                                interaction: { active in
+                                    controlTimeout = !active && showControls ? UUID() : nil
+                                }
                             )
                         }
                         .opacity(showControls ? 1 : 0)
@@ -448,6 +454,13 @@ struct PlaybackView: View {
         .toolbar(landscape ? .hidden : .visible, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .statusBarHidden(landscape)
+        .task(id: controlTimeout) {
+            guard let timeout = controlTimeout else { return }
+            do { try await Task.sleep(for: .seconds(5)) }
+            catch { return }
+            guard controlTimeout == timeout else { return }
+            setControlsVisible(false)
+        }
         .alert("Resume Playback?", isPresented: $resumePrompt) {
             Button("Continue from \(playbackTimestamp(history.progress(for: entry).position))") {
                 playbackStart = history.progress(for: entry).position
@@ -469,9 +482,10 @@ struct PlaybackView: View {
         .task(id: playbackStart) {
             if let playbackStart { await start(at: playbackStart) }
         }
-        .task(id: isRecording && player != nil) {
-            guard isRecording, player != nil else { return }
+        .task(id: player != nil) {
+            guard player != nil else { return }
             while !Task.isCancelled {
+                updateNowPlaying()
                 do { try await Task.sleep(for: .seconds(3)) }
                 catch { return }
                 saveProgress()
@@ -491,14 +505,46 @@ struct PlaybackView: View {
             player?.pause()
             player?.replaceCurrentItem(with: nil)
             if player != nil {
+                MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
                 try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             }
             player = nil
         }
     }
 
+    private func setControlsVisible(_ visible: Bool) {
+        withAnimation(.easeInOut(duration: 0.22)) { showControls = visible }
+        controlTimeout = visible ? UUID() : nil
+    }
+
     private func currentProgram(at date: Date) -> PlaybackProgram? {
         programs.first { $0.start <= date && $0.end > date }
+    }
+
+    private static let nowPlayingArtwork: MPMediaItemArtwork? = {
+        guard let image = UIImage(named: "NowPlayingArtwork") else { return nil }
+        return MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+    }()
+
+    private func updateNowPlaying() {
+        guard let player else { return }
+        let program = currentProgram(at: Date())
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: program?.title ?? entry.subtitle ?? entry.title,
+            MPMediaItemPropertyArtist: program == nil && entry.subtitle == nil ? "TowerTap" : entry.title,
+            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.video.rawValue,
+            MPNowPlayingInfoPropertyIsLiveStream: !isRecording,
+            MPNowPlayingInfoPropertyPlaybackRate: player.rate
+        ]
+        if let artwork = Self.nowPlayingArtwork { info[MPMediaItemPropertyArtwork] = artwork }
+        if isRecording {
+            let elapsed = player.currentTime().seconds
+            if elapsed.isFinite { info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = max(0, elapsed) }
+            if let duration = player.currentItem?.duration.seconds, duration.isFinite, duration > 0 {
+                info[MPMediaItemPropertyPlaybackDuration] = duration
+            }
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
 
     private func saveProgress() {

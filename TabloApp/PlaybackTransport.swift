@@ -8,6 +8,7 @@ struct PlaybackSurface: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let controller = AVPlayerViewController()
         controller.showsPlaybackControls = false
+        controller.updatesNowPlayingInfoCenter = false
         controller.player = player
         controller.videoGravity = .resizeAspect
         return controller
@@ -26,6 +27,7 @@ struct PlaybackTransport: View {
     let landscape: Bool
     let close: () -> Void
     let hide: () -> Void
+    let interaction: (Bool) -> Void
 
     @State private var position = 0.0
     @State private var lower = 0.0
@@ -59,6 +61,7 @@ struct PlaybackTransport: View {
                 transportButton("gobackward.15", title: "Back 15 seconds") { seek(position - 15) }
                     .disabled(!canSeek)
                 Button {
+                    interaction(false)
                     if playing {
                         player.pause()
                     } else {
@@ -117,7 +120,7 @@ struct PlaybackTransport: View {
 
                 HStack(spacing: 8) {
                     Spacer()
-                    AirPlayPicker()
+                    AirPlayPicker(interaction: interaction)
                         .frame(width: 44, height: 32)
                         .accessibilityLabel("AirPlay")
                     if captions != nil {
@@ -187,6 +190,7 @@ struct PlaybackTransport: View {
     }
 
     private func toggleCaptions() {
+        interaction(false)
         guard let captions, let item = player.currentItem else { return }
         if captionsOn {
             item.select(nil, in: captions)
@@ -197,7 +201,10 @@ struct PlaybackTransport: View {
     }
 
     private func transportButton(_ icon: String, title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button {
+            interaction(false)
+            action()
+        } label: {
             Image(systemName: icon)
                 .font(.system(size: 21, weight: .semibold))
                 .foregroundStyle(.white)
@@ -238,6 +245,7 @@ struct PlaybackTransport: View {
     private func bounded(_ value: Double) -> Double { min(max(value, lower), upper) }
 
     private func scrubChanged(_ editing: Bool) {
+        interaction(editing)
         if editing {
             scrubbingPosition = bounded(position)
             scrubbing = true
@@ -249,6 +257,7 @@ struct PlaybackTransport: View {
 
     private func seek(_ time: Double) {
         guard canSeek else { return }
+        if !scrubbing { interaction(false) }
         let target = bounded(time)
         player.seek(to: CMTime(seconds: target, preferredTimescale: 600),
                     toleranceBefore: .zero, toleranceAfter: .zero)
@@ -257,20 +266,42 @@ struct PlaybackTransport: View {
 
     private func catchUp() {
         guard canSeek else { return }
+        interaction(false)
         player.seek(to: .positiveInfinity)
         player.play()
         playing = true
     }
 }
 private struct AirPlayPicker: UIViewRepresentable {
+    let interaction: (Bool) -> Void
+
+    final class Coordinator: NSObject, AVRoutePickerViewDelegate {
+        var interaction: (Bool) -> Void
+
+        init(interaction: @escaping (Bool) -> Void) { self.interaction = interaction }
+
+        func routePickerViewWillBeginPresentingRoutes(_ routePickerView: AVRoutePickerView) {
+            interaction(true)
+        }
+
+        func routePickerViewDidEndPresentingRoutes(_ routePickerView: AVRoutePickerView) {
+            interaction(false)
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(interaction: interaction) }
+
     func makeUIView(context: Context) -> AVRoutePickerView {
         let view = AVRoutePickerView()
+        view.delegate = context.coordinator
         view.tintColor = .white
         view.activeTintColor = .systemCyan
         view.prioritizesVideoDevices = true
         return view
     }
 
-    func updateUIView(_ view: AVRoutePickerView, context: Context) {}
+    func updateUIView(_ view: AVRoutePickerView, context: Context) {
+        context.coordinator.interaction = interaction
+    }
 }
 #endif
