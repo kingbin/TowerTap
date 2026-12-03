@@ -1,0 +1,23 @@
+services:
+  review:
+    build: .
+    ports:
+      - "127.0.0.1:8785:8080"
+    volumes:
+      - marks:/data
+    tmpfs:
+      - /scratch:size=2g,uid=10001,gid=10001,mode=0700
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    environment:
+      TABLO_HOST: ${TABLO_HOST:?Set TABLO_HOST in .env or your shell}
+      TABLO_MAX_MIB: "900"
+      TMPDIR: /scratch
+    healthcheck:
+      test: ["CMD", "python3", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8080/health', timeout=3).close()"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+volumes:
+  marks:

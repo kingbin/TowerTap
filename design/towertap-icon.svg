@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-labelledby="title">
+  <title id="title">TowerTap broadcast tower</title>
+  <path fill="#0b1531" d="M0 0h1024v1024H0z"/>
+  <g fill="none" stroke="#57e8ff" stroke-linecap="round" stroke-width="19">
+    <path d="M414 151a92 92 0 0 0 0 116m196-116a92 92 0 0 1 0 116"/>
+    <path d="M366 121a138 138 0 0 0 0 176m292-176a138 138 0 0 1 0 176" opacity=".67"/>
+  </g>
+  <path fill="none" stroke="#369df1" stroke-width="20" d="M512 207v116"/>
+  <circle cx="512" cy="202" r="39" fill="#ffb840" opacity=".13"/>
+  <circle cx="512" cy="202" r="26" fill="#ffc542"/>
+  <g fill="none" stroke="#2164ab" stroke-width="21" stroke-linejoin="round">
+    <path d="M421 485h182M355 610l157-125 157 125M294 725h436M312 692l200 165 200-165"/>
+  </g>
+  <g fill="none" stroke="#269eea" stroke-width="32" stroke-linecap="round">
+    <line x1="512" y1="312" x2="233" y2="842"/>
+    <line x1="512" y1="312" x2="791" y2="842"/>
+  </g>
+  <path fill="#38e6ff" d="M400 536h224v53h-84v273h-56V589h-84z"/>
+  <rect x="477" y="295" width="70" height="32" rx="8" fill="#58caff"/>
+  <g fill="#2a98f5">
+    <rect x="200" y="830" width="69" height="32" rx="8"/>
+    <rect x="755" y="830" width="69" height="32" rx="8"/>
+  </g>
+</svg>

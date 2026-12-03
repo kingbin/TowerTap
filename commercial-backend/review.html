@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tablo commercial review</title>
+<style>
+:root{color-scheme:dark;font:16px system-ui;background:#101923;color:#f2f6fb}
+body{max-width:62rem;margin:0 auto;padding:clamp(1rem,4vw,3rem)}
+h1{font-size:clamp(1.65rem,5vw,2.65rem);margin:0}
+h2{font-size:1.2rem;margin:1.2rem 0 .7rem}
+p{color:#becddd;line-height:1.45}
+section{border:1px solid #365069;border-radius:.6rem;padding:1rem 1.2rem;margin-top:1rem;background:#172638}
+label{display:block;font-weight:600;margin:.6rem 0 .35rem}
+input,select,button{font:inherit;padding:.55rem .7rem;border:1px solid #6083a4;border-radius:.35rem;background:#20364c;color:inherit}
+input,select{width:100%;box-sizing:border-box}
+button{cursor:pointer} button:hover{background:#365e83}
+form button{margin-top:.7rem;background:#27618c}
+.track{height:1.25rem;background:#0d1822;border-radius:.3rem;position:relative;overflow:hidden}
+.track span{position:absolute;inset-block:0;background:#d69d4e}
+.track .accepted{background:#66bc98}.track .rejected{background:#98545d}
+table{width:100%;border-collapse:collapse;margin-top:1rem}
+th,td{text-align:left;border-bottom:1px solid #365069;padding:.45rem;font-variant-numeric:tabular-nums}
+.status{min-height:1.5em}
+#jobs button{display:block;margin-top:.35rem;text-align:left}
+</style>
+</head>
+<body>
+<h1>Commercial review</h1>
+<p>Analyze a finished Tablo recording and review the suggested break times. The marks use the original playback clock.</p>
+<section aria-labelledby="analyze-title">
+<h2 id="analyze-title">Analyze a recording</h2>
+<form id="analysis-form">
+<label for="recordings">Recent finished recordings</label>
+<select id="recordings"><option value="">Choose a recording</option></select>
+<label for="recording-path">Recording path</label>
+<input id="recording-path" placeholder="/recordings/series/episodes/…" required>
+<button type="submit">Find break times</button>
+</form>
+<p id="availability"></p>
+<p id="status" class="status" role="status"></p>
+</section>
+<section aria-labelledby="results-title">
+<h2 id="results-title">Analyses</h2>
+<div id="jobs"></div>
+<div id="result"></div>
+</section>
+<script>
+const $ = id => document.getElementById(id);
+const status = message => $("status").textContent = message;
+let selected, timer;
+async function api(route, body) {
+  const response = await fetch(route, body === undefined ? {} : {
+    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error);
+  return result;
+}
+function element(tag, text) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function clock(seconds) {
+  const tenths = Math.round(seconds * 10);
+  const h = Math.floor(tenths / 36000), m = Math.floor(tenths / 600) % 60;
+  const s = (tenths % 600 / 10).toFixed(1).padStart(4, "0");
+  return h ? h + ":" + String(m).padStart(2, "0") + ":" + s : m + ":" + s;
+}
+async function refreshJobs() {
+  const jobs = await api("/api/jobs");
+  $("jobs").replaceChildren(...jobs.map(job => {
+    const button = element("button", job.recording.title + " · " + (job.recording.recorded_at || job.id));
+    button.onclick = () => show(job.id);
+    return button;
+  }));
+}
+function render(report) {
+  const output = $("result");
+  output.replaceChildren(element("h2", report.recording.title));
+  if (report.status !== "ready") return;
+  const track = element("div"); track.className = "track"; track.setAttribute("aria-hidden", "true");
+  const format = report.candidates.length === 1 ? "candidate break" : "candidate breaks";
+  output.append(element("p", report.candidates.length + " " + format + " across " + clock(report.duration_seconds)), track);
+  if (!report.candidates.length) return;
+  const table = element("table"), header = element("tr");
+  for (const label of ["Start", "End", "Decision"]) header.append(element("th", label));
+  const head = element("thead"); head.append(header); const body = element("tbody");
+  table.append(head, body); output.append(table);
+  for (const mark of report.candidates) {
+    let current = report.review[mark.id]?.decision || "pending";
+    const segment = element("span");
+    segment.className = current;
+    segment.style.left = (100 * mark.start_seconds / report.duration_seconds) + "%";
+    segment.style.width = (100 * (mark.end_seconds - mark.start_seconds) / report.duration_seconds) + "%";
+    track.append(segment);
+    const row = element("tr"), decisionCell = element("td"), control = element("select");
+    control.setAttribute("aria-label", "Review break starting at " + clock(mark.start_seconds));
+    for (const [key, label] of [["pending", "Needs review"], ["accepted", "Accept"], ["rejected", "Reject"]]) {
+      const option = element("option", label); option.value = key; control.append(option);
+    }
+    control.value = current;
+    control.onchange = async () => {
+      control.disabled = true;
+      try {
+        const latest = await api("/api/review", {id: report.id, candidate_id: mark.id, decision: control.value});
+        if (selected === report.id) {
+          current = latest.review[mark.id]?.decision || "pending";
+          segment.className = current;
+          status("Review saved.");
+        }
+      } catch (error) { status(error.message); control.value = current; }
+      finally { control.disabled = false; }
+    };
+    decisionCell.append(control); row.append(element("td", clock(mark.start_seconds)), element("td", clock(mark.end_seconds)), decisionCell);
+    body.append(row);
+  }
+}
+async function show(id) {
+  selected = id;
+  clearTimeout(timer);
+  try {
+    const report = await api("/api/jobs/" + id);
+    if (selected !== id) return;
+    render(report);
+    if (report.status === "running") {
+      status(report.stage + "…");
+      timer = setTimeout(() => show(id), 2500);
+    } else {
+      status(report.status === "failed" ? report.error : "Analysis complete.");
+      await refreshJobs();
+    }
+  } catch (error) { if (selected === id) status(error.message); }
+}
+$("recordings").onchange = () => { $("recording-path").value = $("recordings").value; };
+$("analysis-form").onsubmit = async event => {
+  event.preventDefault();
+  try { const job = await api("/api/jobs", {recording_path: $("recording-path").value.trim()}); show(job.id); }
+  catch (error) { status(error.message); }
+};
+api("/api/recordings").then(recordings => {
+  for (const recording of recordings) {
+    const option = element("option", recording.title + " · " + (recording.recorded_at || "") +
+      (recording.size ? " · " + Math.round(recording.size / 1048576) + " MiB" : ""));
+    option.value = recording.path; $("recordings").append(option);
+  }
+}).catch(error => $("availability").textContent = error.message);
+refreshJobs().catch(error => status(error.message));
+</script>
+</body>
+</html>

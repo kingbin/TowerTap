@@ -1,0 +1,12 @@
+.DS_Store
+.env
+.env.*
+!.env.example
+xcuserdata/
+DerivedData/
+__pycache__/
+*.pyc
+commercial-backend/sample-marks.json
+
+# Earlier local design drafts
+design/tablo-tower-icon-concept*.png

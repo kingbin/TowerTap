@@ -1,0 +1,63 @@
+name: TowerTap
+options:
+  deploymentTarget:
+    iOS: "17.0"
+    tvOS: "17.0"
+targets:
+  TabloApp:
+    type: application
+    platform: iOS
+    sources: [TabloApp]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.tablo.prototype
+        GENERATE_INFOPLIST_FILE: YES
+    info:
+      path: TabloApp/Info.plist
+      properties:
+        CFBundleDisplayName: TowerTap
+        TabloDVRHost: "$(TABLO_DVR_HOST)"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSLocalNetworkUsageDescription: Connect to your Tablo DVR to list channels and recordings and stream them at home.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          NSExceptionDomains:
+            "10.0.0.0/8":
+              NSExceptionAllowsInsecureHTTPLoads: true
+            "172.16.0.0/12":
+              NSExceptionAllowsInsecureHTTPLoads: true
+            "192.168.0.0/16":
+              NSExceptionAllowsInsecureHTTPLoads: true
+            "127.0.0.1":
+              NSExceptionAllowsInsecureHTTPLoads: true
+  TabloTV:
+    type: application
+    platform: tvOS
+    sources:
+      - path: TabloApp
+        excludes: [Info.plist]
+      - TabloTV
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.tablo.prototype.tv
+    info:
+      path: TabloTV/Info.plist
+      properties:
+        CFBundleDisplayName: TowerTap
+        TabloDVRHost: "$(TABLO_DVR_HOST)"
+        NSLocalNetworkUsageDescription: Connect to your Tablo DVR to browse and stream your channels and recordings.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          NSExceptionDomains:
+            "10.0.0.0/8":
+              NSExceptionAllowsInsecureHTTPLoads: true
+            "172.16.0.0/12":
+              NSExceptionAllowsInsecureHTTPLoads: true
+            "192.168.0.0/16":
+              NSExceptionAllowsInsecureHTTPLoads: true
+            "127.0.0.1":
+              NSExceptionAllowsInsecureHTTPLoads: true
