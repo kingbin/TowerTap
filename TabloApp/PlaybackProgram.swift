@@ -1,4 +1,3 @@
-#if os(iOS)
 import SwiftUI
 
 struct PlaybackProgram: Identifiable {
@@ -20,6 +19,8 @@ struct PlaybackProgram: Identifiable {
         return labels.isEmpty ? nil : labels.joined(separator: " · ")
     }
 
+    var runningTimeMinutes: Int { max(1, Int(end.timeIntervalSince(start) / 60)) }
+
     var originalAirDate: String? {
         guard let date = episode?.origAirDate else { return nil }
         let formatter = DateFormatter()
@@ -29,6 +30,7 @@ struct PlaybackProgram: Identifiable {
     }
 }
 
+#if os(iOS)
 struct LiveProgramDetails: View {
     let channel: Entry
     let program: PlaybackProgram?
@@ -60,7 +62,7 @@ struct LiveProgramDetails: View {
                 if let date = program.originalAirDate {
                     LabeledContent("First aired", value: date)
                 }
-                LabeledContent("Running time", value: "\(max(1, Int(program.end.timeIntervalSince(program.start) / 60))) min")
+                LabeledContent("Running time", value: "\(program.runningTimeMinutes) min")
                 if let synopsis = program.episode?.description, !synopsis.isEmpty {
                     Text(synopsis).font(.body).padding(.top, 3)
                 }

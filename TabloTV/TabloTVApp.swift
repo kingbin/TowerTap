@@ -4,8 +4,13 @@ import AVFAudio
 
 @main
 struct TabloTVApp: App {
+    private enum Page: Hashable {
+        case live, recordings, guide, scheduled, settings
+    }
+
     @State private var history = PlaybackHistory()
     @State private var lineup = TVLineup()
+    @State private var selectedPage: Page = .live
     @AppStorage(TabloClient.hostKey) private var address = ""
 
     private var canBrowseDVR: Bool {
@@ -14,23 +19,35 @@ struct TabloTVApp: App {
 
     var body: some Scene {
         WindowGroup {
-            TabView {
+            TabView(selection: $selectedPage) {
                 if canBrowseDVR {
-                    TVSchedule(title: "Live TV", showsUpcoming: false).id(address)
+                    TVSchedule(title: "Live TV").id(address)
                         .tabItem { Label("Live TV", systemImage: "tv") }
+                        .tag(Page.live)
                     TVRecordings().id(address)
                         .tabItem { Label("Recordings", systemImage: "video") }
-                    TVSchedule(title: "Guide", showsUpcoming: true).id(address)
+                        .tag(Page.recordings)
+                    TVSchedule(title: "Guide").id(address)
                         .tabItem { Label("Guide", systemImage: "calendar") }
+                        .tag(Page.guide)
+                    ScheduledView().id(address)
+                        .tabItem { Label("Scheduled", systemImage: "clock") }
+                        .tag(Page.scheduled)
                 }
                 DVRSettingsView(address: $address)
                     .tabItem { Label("Settings", systemImage: "gearshape") }
+                    .tag(Page.settings)
             }
-            .id(canBrowseDVR)
+            .onChange(of: canBrowseDVR, initial: true) { _, connected in
+                if !connected { selectedPage = .settings }
+            }
             .preferredColorScheme(.dark)
             .environment(history)
             .environment(lineup)
-            .onChange(of: address) { lineup = TVLineup() }
+            .onChange(of: address) {
+                lineup.cancel()
+                lineup = TVLineup()
+            }
         }
     }
 }

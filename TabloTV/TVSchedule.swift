@@ -1,28 +1,40 @@
 import SwiftUI
 
-struct TVAiring: Identifiable {
-    let id: String
-    let title: String
-    let start: Date
-    let end: Date
-    let recording: RecordingTarget
-}
-
 @Observable
 @MainActor
 final class TVLineup {
     private(set) var channels: [Entry] = []
-    private(set) var programs: [String: [TVAiring]] = [:]
+    private(set) var programs: [String: [PlaybackProgram]] = [:]
     private(set) var loading = false
     private(set) var error: String?
+    var lastTunedChannelPath: String?
     private var loadedAt: Date?
+    @ObservationIgnored private var loadTask: Task<Void, Never>?
     private let client = TabloClient()
 
     func load(force: Bool = false) async {
-        guard !loading, force || (loadedAt.map { Date().timeIntervalSince($0) > 900 } ?? true) else { return }
+        if let loadTask {
+            await loadTask.value
+            return
+        }
+        guard !Task.isCancelled, force || (loadedAt.map { Date().timeIntervalSince($0) > 900 } ?? true) else { return }
         loading = true
         error = nil
-        defer { loading = false }
+        // Live TV and Guide share this load, even when either tab disappears.
+        let task = Task { await fetchLineup() }
+        loadTask = task
+        await task.value
+    }
+
+    func cancel() {
+        loadTask?.cancel()
+    }
+
+    private func fetchLineup() async {
+        defer {
+            loading = false
+            loadTask = nil
+        }
 
         do {
             let channelPaths: [String] = try await client.fetch("/guide/channels")
@@ -42,7 +54,7 @@ final class TVLineup {
             let minutes = DateFormatter()
             minutes.locale = Locale(identifier: "en_US_POSIX")
             minutes.dateFormat = "yyyy-MM-dd'T'HH:mmXXXXX"
-            var result: [String: [TVAiring]] = [:]
+            var result: [String: [PlaybackProgram]] = [:]
 
             for offset in stride(from: 0, to: paths.count, by: 30) {
                 let page = Array(paths[offset..<min(offset + 30, paths.count)])
@@ -58,14 +70,16 @@ final class TVLineup {
                           let channel = details.channel, let title = details.showTitle, !title.isEmpty else { continue }
                     let end = start.addingTimeInterval(Double(length))
                     guard end > now.addingTimeInterval(-1_800) else { continue }
-                    result[channel.path, default: []].append(TVAiring(
-                        id: airing.id, title: title, start: start, end: end,
+                    result[channel.path, default: []].append(PlaybackProgram(
+                        title: title, start: start, end: end, episode: airing.episode,
                         recording: RecordingTarget(airing: airing, title: title, end: end)
                     ))
                 }
                 programs = result.mapValues { $0.sorted { $0.start < $1.start } }
                 if !starts.isEmpty, starts.allSatisfy({ $0 >= until }) { break }
             }
+            try Task.checkCancellation()
+            if paths.isEmpty { programs = [:] }
             loadedAt = now
         } catch {
             if !Task.isCancelled {
@@ -77,50 +91,58 @@ final class TVLineup {
 
 struct TVSchedule: View {
     let title: String
-    let showsUpcoming: Bool
     @Environment(TVLineup.self) private var lineup
     @State private var playing: Entry?
     @State private var selectedProgram: ProgramSelection?
-    private var pagePadding: CGFloat { showsUpcoming ? 76 : 24 }
+    private let pagePadding: CGFloat = 24
 
     private struct ProgramSelection {
         let channel: Entry
-        let program: TVAiring
+        let program: PlaybackProgram
     }
 
     var body: some View {
         NavigationStack {
             GeometryReader { viewport in
-                TVPage(title: title, horizontalPadding: pagePadding) {
-                    if showsUpcoming {
-                        LazyVStack(spacing: 18) {
-                            ForEach(lineup.channels) { channel in
-                                guideRow(channel)
-                            }
-                        }
-                    } else if !lineup.channels.isEmpty {
-                        Text("Press Play/Pause on a highlighted program for recording options.")
+                VStack(alignment: .leading, spacing: 16) {
+                    Text(title)
+                        .font(.largeTitle.bold())
+                        .accessibilityAddTraits(.isHeader)
+                    if !lineup.channels.isEmpty {
+                        Text("Select a program to watch live or record. Select a channel to tune directly.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        TVLiveGrid(width: max(400, viewport.size.width - pagePadding * 2),
-                                   tune: { playing = $0 }) { channel, program in
-                            selectedProgram = ProgramSelection(channel: channel, program: program)
-                        }
                     }
 
-                    TVLoadStatus(loading: lineup.loading, error: lineup.error,
-                                 empty: lineup.channels.isEmpty ? "No channels found." : nil) {
-                        await lineup.load(force: true)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            if !lineup.channels.isEmpty {
+                                TVLiveGrid(width: max(400, viewport.size.width - pagePadding * 2),
+                                           tune: tune) { channel, program in
+                                    selectedProgram = ProgramSelection(channel: channel, program: program)
+                                }
+                            }
+
+                            TVLoadStatus(loading: lineup.loading, error: lineup.error,
+                                         empty: lineup.channels.isEmpty ? "No channels found." : nil) {
+                                await lineup.load(force: true)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    .scrollIndicators(.hidden)
                 }
+                .padding(.horizontal, pagePadding)
+                .padding(.top, 24)
+                .background(TabloStyle.background.ignoresSafeArea())
             }
-            .ignoresSafeArea(.container, edges: showsUpcoming ? [] : .horizontal)
+            .ignoresSafeArea(.container, edges: .horizontal)
             .navigationDestination(isPresented: Binding(
                 get: { selectedProgram != nil },
                 set: { if !$0 { selectedProgram = nil } }
             )) {
                 if let selectedProgram {
-                    TVProgram(channel: selectedProgram.channel, program: selectedProgram.program)
+                    TVProgram(channel: selectedProgram.channel, program: selectedProgram.program, tune: tune)
                 }
             }
             .fullScreenCover(item: $playing) { TVPlayback(entry: $0) }
@@ -128,44 +150,15 @@ struct TVSchedule: View {
         }
     }
 
-    private func guideRow(_ channel: Entry) -> some View {
-        HStack(spacing: 20) {
-            Button {
-                playing = channel
-            } label: {
-                Text(channel.title).font(.headline)
-                    .frame(width: 220, height: 95, alignment: .leading)
-                    .padding(.horizontal, 18)
-            }
-            .buttonStyle(.card)
-
-            let now = Date()
-            let programs = (lineup.programs[channel.path] ?? []).filter { $0.end > now }.prefix(3)
-            ForEach(programs) { program in
-                NavigationLink {
-                    TVProgram(channel: channel, program: program)
-                } label: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(program.start <= now ? "On now" : program.start.formatted(.dateTime.hour().minute()))
-                            .font(.caption)
-                            .foregroundStyle(TabloStyle.accent)
-                        Text(program.title).font(.headline).lineLimit(2)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 95, alignment: .leading)
-                    .padding(.horizontal, 18)
-                }
-                .buttonStyle(.card)
-            }
-            Spacer(minLength: 0)
-        }
-        .focusSection()
+    private func tune(_ channel: Entry) {
+        lineup.lastTunedChannelPath = channel.path
+        playing = channel
     }
-
 }
 
 private struct TVLiveGrid: View {
     private struct Tile: Identifiable {
-        let program: TVAiring
+        let program: PlaybackProgram
         let gap: CGFloat
         let width: CGFloat
 
@@ -183,7 +176,7 @@ private struct TVLiveGrid: View {
     @FocusState private var focusedTile: String?
     let width: CGFloat
     let tune: (Entry) -> Void
-    let showProgram: (Entry, TVAiring) -> Void
+    let showProgram: (Entry, PlaybackProgram) -> Void
 
     private var visibleTimelineWidth: CGFloat { width - railWidth }
     private var slotWidth: CGFloat { visibleTimelineWidth / 6 }
@@ -216,8 +209,27 @@ private struct TVLiveGrid: View {
                 .scrollIndicators(.hidden)
                 .frame(width: visibleTimelineWidth, height: timelineHeight)
             }
+            .onChange(of: focusedTile) { previous, next in
+                guard previous == nil, let next,
+                      let preferred = preferredTile(now: Date(), start: start, end: end),
+                      preferred != next else { return }
+                focusedTile = preferred
+            }
+            .focusSection()
             .focusEffectDisabled()
         }
+    }
+
+    private func preferredTile(now: Date, start: Date, end: Date) -> String? {
+        func currentTile(on channel: Entry) -> String? {
+            tiles(for: channel, start: start, end: end)
+                .first { $0.program.start <= now && now < $0.program.end }?.id
+        }
+
+        if let channel = lineup.channels.first(where: { $0.path == lineup.lastTunedChannelPath }) {
+            return currentTile(on: channel) ?? channel.path
+        }
+        return lineup.channels.lazy.compactMap(currentTile).first ?? lineup.channels.first?.path
     }
 
     private func channelRail(_ start: Date) -> some View {
@@ -290,7 +302,7 @@ private struct TVLiveGrid: View {
             .accessibilityHidden(true)
 
             if tiles.isEmpty {
-                Text(lineup.loading ? "Loading listings…" : "No listings")
+                Text(lineup.loading ? "Loading listings…" : lineup.error == nil ? "No listings" : "Listings unavailable")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.leading, 10)
@@ -309,14 +321,7 @@ private struct TVLiveGrid: View {
     private func programButton(_ tile: Tile, channel: Entry, now: Date) -> some View {
         let selected = focusedTile == tile.id
         let isLive = tile.program.start <= now && tile.program.end > now
-        return focusableCell(id: tile.id, action: {
-            let now = Date()
-            if tile.program.start <= now && tile.program.end > now {
-                tune(channel)
-            } else {
-                showProgram(channel, tile.program)
-            }
-        }) {
+        return focusableCell(id: tile.id, action: { showProgram(channel, tile.program) }) {
             Text(tile.program.title)
                 .font(.system(size: 25, weight: isLive || selected ? .semibold : .medium))
                 .lineLimit(2)
@@ -330,7 +335,7 @@ private struct TVLiveGrid: View {
         .frame(width: tile.width, alignment: .leading)
         .accessibilityLabel("\(tile.program.title), \(channel.title)")
         .accessibilityValue(tile.program.start.formatted(.dateTime.hour().minute()))
-        .accessibilityHint(isLive ? "Select to watch, or press Play/Pause for recording options" : "Open program and recording options")
+        .accessibilityHint("Open program and recording options")
     }
 
     private func focusableCell<Label: View>(
@@ -374,8 +379,8 @@ private struct TVLiveGrid: View {
 
 private struct TVProgram: View {
     let channel: Entry
-    let program: TVAiring
-    @State private var playing: Entry?
+    let program: PlaybackProgram
+    let tune: (Entry) -> Void
     @State private var saving = false
     @State private var scheduled = false
     @State private var seriesScheduled = false
@@ -383,10 +388,25 @@ private struct TVProgram: View {
 
     var body: some View {
         TVPage(title: program.title) {
-            Text("\(channel.title)  ·  \(program.start.formatted(.dateTime.weekday(.wide).hour().minute()))")
-                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 12) {
+                if let episodeTitle = program.episode?.title, !episodeTitle.isEmpty, episodeTitle != program.title {
+                    Text(episodeTitle).font(.title2.weight(.semibold))
+                }
+                let isLive = program.start <= Date() && Date() < program.end
+                Text(isLive ? "On now · \(channel.title)" :
+                     "\(channel.title) · \(program.start.formatted(.dateTime.weekday(.wide).hour().minute()))")
+                    .foregroundStyle(TabloStyle.accent)
+                let metadata = [
+                    program.episodeNumber,
+                    "\(program.runningTimeMinutes) min",
+                    program.originalAirDate.map { "First aired \($0)" }
+                ].compactMap { $0 }
+                Text(metadata.joined(separator: " · ")).foregroundStyle(.secondary)
+            }
             HStack(spacing: 24) {
-                Button("Watch Live") { playing = channel }
+                if program.start <= Date() && program.end > Date() {
+                    Button("Watch Live") { tune(channel) }
+                }
                 if program.recording.canRecordAiring, program.end > Date() {
                     Button(scheduled || program.recording.isScheduled ? "Airing Scheduled" : "Record This Airing") {
                         Task { await save(series: nil) }
@@ -401,8 +421,12 @@ private struct TVProgram: View {
                 }
             }
             if let status { Text(status).foregroundStyle(.secondary) }
+            if let synopsis = program.episode?.description, !synopsis.isEmpty {
+                Text(synopsis)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: 1050, alignment: .leading)
+            }
         }
-        .fullScreenCover(item: $playing) { TVPlayback(entry: $0) }
     }
 
     private func save(series: String?) async {

@@ -8,7 +8,10 @@ struct DVRIdentity: Decodable {
     let serialNumber: String?
     let model: Model?
 
-    struct Model: Decodable { let name: String? }
+    struct Model: Decodable {
+        let name: String?
+        let tuners: Int?
+    }
 
     static func check(_ host: String, timeout: TimeInterval = 7) async throws -> Self {
         guard TabloClient.isPrivateIPv4(host) else { throw URLError(.badURL) }

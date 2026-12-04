@@ -24,6 +24,8 @@ struct TabloApp: App {
                         .tabItem { Label("Recordings", systemImage: "video") }
                     GuideView().id(address)
                         .tabItem { Label("Guide", systemImage: "calendar") }
+                    ScheduledView().id(address)
+                        .tabItem { Label("Scheduled", systemImage: "clock") }
                 }
                 DVRSettingsView(address: $address)
                     .tabItem { Label("Settings", systemImage: "gearshape") }
@@ -91,6 +93,15 @@ struct TabloClient {
         body: Data? = nil,
         timeout: TimeInterval = 12
     ) async throws -> Value {
+        let data = try await requestData(path, method: method, body: body, timeout: timeout)
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return try decoder.decode(Value.self, from: data)
+    }
+
+    func requestData(
+        _ path: String, method: String, body: Data?, timeout: TimeInterval = 12
+    ) async throws -> Data {
         guard path.hasPrefix("/"), !path.hasPrefix("//"),
               let url = URL(string: path, relativeTo: base)?.absoluteURL,
               url.host == base.host, url.port == base.port
@@ -103,12 +114,13 @@ struct TabloClient {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         let (data, response) = try await URLSession.shared.data(for: request)
+        if let status = (response as? HTTPURLResponse)?.statusCode, [401, 403].contains(status) {
+            throw URLError(.userAuthenticationRequired)
+        }
         guard let response = response as? HTTPURLResponse,
               (200..<300).contains(response.statusCode)
         else { throw URLError(.badServerResponse) }
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        return try decoder.decode(Value.self, from: data)
+        return data
     }
 
     func batch<Value: Decodable>(_ paths: [String]) async throws -> [String: Value?] {
@@ -134,6 +146,9 @@ struct Entry: Decodable, Identifiable {
         let minor: Int?
         let name: String?
         let callSign: String?
+        let network: String?
+        let resolution: String?
+        let favourite: Bool?
     }
 
     struct Airing: Decodable {

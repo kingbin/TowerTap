@@ -16,6 +16,7 @@
 		15DCD1197D7AAC609509BB2C /* RecordingMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4BC25EA0881CCBD30F4F30 /* RecordingMenu.swift */; };
 		1BF0F4451471DB679C2B07E8 /* PlaybackProgram.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC1CFF3205BC0830E1F91782 /* PlaybackProgram.swift */; };
 		1CB5B2DE7F4168D46A108F93 /* DVRSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D49BD6248F5486B2DFCBFCC /* DVRSettingsView.swift */; };
+		3AD82F593450AE3F693C8E93 /* ScheduledView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC7B09E934EB762E4F22463B /* ScheduledView.swift */; };
 		50A342477655B2E7A60BD1B0 /* TVSchedule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E80B11DFD1DFA1DDDA1DFA3 /* TVSchedule.swift */; };
 		64204D4104271013F2A80DE7 /* LiveTVView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C65A091D9EAC3DBAFDC6718 /* LiveTVView.swift */; };
 		7C11F7A635940E6FA2A04957 /* GuideView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 734894F21E8E1E2B9DF67C13 /* GuideView.swift */; };
@@ -31,6 +32,7 @@
 		E96357B1D7F11B118EA8B454 /* RecordingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6BA2474E5D97E172D740238 /* RecordingsView.swift */; };
 		F903B626B85922BFA59D197E /* PlaybackHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9ECC692DB4B6EA9A6CE2228 /* PlaybackHistory.swift */; };
 		FA3594F71A22A0F780291DCB /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 7CAD4561884A605873C6ED9B /* Assets.xcassets */; };
+		FE800D8D2B10A763891B0A25 /* ScheduledView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC7B09E934EB762E4F22463B /* ScheduledView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -52,6 +54,7 @@
 		C9ECC692DB4B6EA9A6CE2228 /* PlaybackHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackHistory.swift; sourceTree = "<group>"; };
 		D50B73C90D4E52DAFD5A8668 /* TabloTV.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = TabloTV.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D6BA2474E5D97E172D740238 /* RecordingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsView.swift; sourceTree = "<group>"; };
+		DC7B09E934EB762E4F22463B /* ScheduledView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduledView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -69,6 +72,7 @@
 				369D09749499662ABE44FFB7 /* PlaybackTransport.swift */,
 				5C4BC25EA0881CCBD30F4F30 /* RecordingMenu.swift */,
 				D6BA2474E5D97E172D740238 /* RecordingsView.swift */,
+				DC7B09E934EB762E4F22463B /* ScheduledView.swift */,
 				2248EF36F9405972799B8011 /* TabloApp.swift */,
 			);
 			path = TabloApp;
@@ -206,6 +210,7 @@
 				C494FC28F3ABEE4B2BB98D26 /* PlaybackTransport.swift in Sources */,
 				15DCD1197D7AAC609509BB2C /* RecordingMenu.swift in Sources */,
 				E96357B1D7F11B118EA8B454 /* RecordingsView.swift in Sources */,
+				FE800D8D2B10A763891B0A25 /* ScheduledView.swift in Sources */,
 				50A342477655B2E7A60BD1B0 /* TVSchedule.swift in Sources */,
 				156519F22E0BE5E9CF953DF7 /* TabloApp.swift in Sources */,
 				85B0B445D72DC91AFC722AD3 /* TabloTVApp.swift in Sources */,
@@ -225,6 +230,7 @@
 				DC619D830360F7B3261AFD1F /* PlaybackTransport.swift in Sources */,
 				036C9EEC3F76D27AE68BFCAB /* RecordingMenu.swift in Sources */,
 				9F1F8C8921EAE94AB3D4E320 /* RecordingsView.swift in Sources */,
+				3AD82F593450AE3F693C8E93 /* ScheduledView.swift in Sources */,
 				00EA7FB9402407B4E7387984 /* TabloApp.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
