@@ -8,10 +8,14 @@ struct TabloTVApp: App {
     @State private var lineup = TVLineup()
     @AppStorage(TabloClient.hostKey) private var address = ""
 
+    private var canBrowseDVR: Bool {
+        TabloClient.isPrivateIPv4(address) || TabloClient.isConfigured
+    }
+
     var body: some Scene {
         WindowGroup {
             TabView {
-                if TabloClient.isConfigured {
+                if canBrowseDVR {
                     TVSchedule(title: "Live TV", showsUpcoming: false).id(address)
                         .tabItem { Label("Live TV", systemImage: "tv") }
                     TVRecordings().id(address)
@@ -22,6 +26,7 @@ struct TabloTVApp: App {
                 DVRSettingsView(address: $address)
                     .tabItem { Label("Settings", systemImage: "gearshape") }
             }
+            .id(canBrowseDVR)
             .preferredColorScheme(.dark)
             .environment(history)
             .environment(lineup)
@@ -32,6 +37,7 @@ struct TabloTVApp: App {
 
 struct TVPage<Content: View>: View {
     let title: String
+    var horizontalPadding: CGFloat = 76
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -41,7 +47,7 @@ struct TVPage<Content: View>: View {
                     .accessibilityAddTraits(.isHeader)
                 content
             }
-            .padding(.horizontal, 76)
+            .padding(.horizontal, horizontalPadding)
             .padding(.vertical, 36)
             .frame(maxWidth: .infinity, alignment: .leading)
         }

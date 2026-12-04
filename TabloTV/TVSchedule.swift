@@ -36,7 +36,7 @@ final class TVLineup {
             channels = lineup
 
             let now = Date()
-            let until = now.addingTimeInterval(10_800)
+            let until = now.addingTimeInterval(6 * 3_600)
             let paths: [String] = try await client.fetch("/guide/airings", timeout: 35)
             let iso = ISO8601DateFormatter()
             let minutes = DateFormatter()
@@ -57,7 +57,7 @@ final class TVLineup {
                     guard start < until, let length = details.duration, length > 0,
                           let channel = details.channel, let title = details.showTitle, !title.isEmpty else { continue }
                     let end = start.addingTimeInterval(Double(length))
-                    guard end > now else { continue }
+                    guard end > now.addingTimeInterval(-1_800) else { continue }
                     result[channel.path, default: []].append(TVAiring(
                         id: airing.id, title: title, start: start, end: end,
                         recording: RecordingTarget(airing: airing, title: title, end: end)
@@ -80,11 +80,18 @@ struct TVSchedule: View {
     let showsUpcoming: Bool
     @Environment(TVLineup.self) private var lineup
     @State private var playing: Entry?
+    @State private var selectedProgram: ProgramSelection?
+    private var pagePadding: CGFloat { showsUpcoming ? 76 : 24 }
+
+    private struct ProgramSelection {
+        let channel: Entry
+        let program: TVAiring
+    }
 
     var body: some View {
         NavigationStack {
             GeometryReader { viewport in
-                TVPage(title: title) {
+                TVPage(title: title, horizontalPadding: pagePadding) {
                     if showsUpcoming {
                         LazyVStack(spacing: 18) {
                             ForEach(lineup.channels) { channel in
@@ -92,8 +99,12 @@ struct TVSchedule: View {
                             }
                         }
                     } else if !lineup.channels.isEmpty {
-                        TVLiveGrid(width: max(400, viewport.size.width - 152)) { channel in
-                            playing = channel
+                        Text("Press Play/Pause on a highlighted program for recording options.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        TVLiveGrid(width: max(400, viewport.size.width - pagePadding * 2),
+                                   tune: { playing = $0 }) { channel, program in
+                            selectedProgram = ProgramSelection(channel: channel, program: program)
                         }
                     }
 
@@ -101,6 +112,15 @@ struct TVSchedule: View {
                                  empty: lineup.channels.isEmpty ? "No channels found." : nil) {
                         await lineup.load(force: true)
                     }
+                }
+            }
+            .ignoresSafeArea(.container, edges: showsUpcoming ? [] : .horizontal)
+            .navigationDestination(isPresented: Binding(
+                get: { selectedProgram != nil },
+                set: { if !$0 { selectedProgram = nil } }
+            )) {
+                if let selectedProgram {
+                    TVProgram(channel: selectedProgram.channel, program: selectedProgram.program)
                 }
             }
             .fullScreenCover(item: $playing) { TVPlayback(entry: $0) }
@@ -144,117 +164,207 @@ struct TVSchedule: View {
 }
 
 private struct TVLiveGrid: View {
-    private let slots = 6
+    private struct Tile: Identifiable {
+        let program: TVAiring
+        let gap: CGFloat
+        let width: CGFloat
+
+        var id: String { program.id }
+    }
+
+    private let slots = 12
     private let slotSeconds: TimeInterval = 1_800
-    private let railWidth: CGFloat = 180
-    private let rowHeight: CGFloat = 74
-    private let headerHeight: CGFloat = 48
+    private let railWidth: CGFloat = 154
+    private let rowHeight: CGFloat = 66
+    private let headerHeight: CGFloat = 42
+    private let rowGap: CGFloat = 3
 
     @Environment(TVLineup.self) private var lineup
+    @FocusState private var focusedTile: String?
     let width: CGFloat
     let tune: (Entry) -> Void
+    let showProgram: (Entry, TVAiring) -> Void
 
-    private var timelineWidth: CGFloat { width - railWidth }
-    private var slotWidth: CGFloat { timelineWidth / CGFloat(slots) }
+    private var visibleTimelineWidth: CGFloat { width - railWidth }
+    private var slotWidth: CGFloat { visibleTimelineWidth / 6 }
+    private var timelineWidth: CGFloat { slotWidth * CGFloat(slots) }
+    private var timelineHeight: CGFloat {
+        headerHeight + CGFloat(lineup.channels.count) * (rowHeight + rowGap)
+    }
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { context in
+        TimelineView(.periodic(from: .now, by: 15)) { context in
             let seconds = context.date.timeIntervalSinceReferenceDate
             let start = Date(timeIntervalSinceReferenceDate: floor(seconds / slotSeconds) * slotSeconds)
             let end = start.addingTimeInterval(Double(slots) * slotSeconds)
 
-            LazyVStack(alignment: .leading, spacing: 8, pinnedViews: [.sectionHeaders]) {
-                Section {
-                    ForEach(lineup.channels) { channel in
-                        HStack(spacing: 0) {
-                            channelButton(channel)
+            HStack(alignment: .top, spacing: 0) {
+                channelRail(start)
+                ScrollView(.horizontal) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        timeRuler(start)
+                        ForEach(lineup.channels) { channel in
                             programLane(channel, start: start, end: end, now: context.date)
+                                .padding(.bottom, rowGap)
                         }
-                        .focusSection()
                     }
-                } header: {
-                    timeRuler(start)
+                    .frame(width: timelineWidth, height: timelineHeight, alignment: .topLeading)
+                    .overlay(alignment: .topLeading) {
+                        nowIndicator(at: context.date, start: start)
+                    }
                 }
+                .scrollIndicators(.hidden)
+                .frame(width: visibleTimelineWidth, height: timelineHeight)
             }
-            .frame(width: width, alignment: .leading)
+            .focusEffectDisabled()
         }
+    }
+
+    private func channelRail(_ start: Date) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(start.formatted(.dateTime.weekday(.abbreviated)))
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.leading, 10)
+                .frame(width: railWidth, height: headerHeight, alignment: .leading)
+            ForEach(lineup.channels) { channel in
+                let isFocused = focusedTile == channel.path
+                focusableCell(id: channel.path, action: { tune(channel) }) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(channel.channelNumber ?? "TV")
+                            .font(.headline.monospacedDigit())
+                        Text(channel.channel?.callSign ?? channel.channelName ?? "")
+                            .font(.caption2)
+                            .lineLimit(1)
+                            .foregroundStyle(isFocused ? TabloStyle.background : .secondary)
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(width: railWidth - 4, height: rowHeight, alignment: .leading)
+                    .foregroundStyle(isFocused ? TabloStyle.background : .white)
+                    .background(isFocused ? TabloStyle.accent : TabloStyle.surface, in: RoundedRectangle(cornerRadius: 6))
+                }
+                .accessibilityLabel(channel.title)
+                .accessibilityHint("Watch this channel live")
+                .padding(.bottom, rowGap)
+            }
+        }
+        .frame(width: railWidth, alignment: .leading)
+        .background(TabloStyle.background)
     }
 
     private func timeRuler(_ start: Date) -> some View {
         HStack(spacing: 0) {
-            Text(start.formatted(.dateTime.weekday(.abbreviated)))
-                .frame(width: railWidth, alignment: .leading)
             ForEach(0..<slots, id: \.self) { slot in
                 Text(start.addingTimeInterval(Double(slot) * slotSeconds), format: .dateTime.hour().minute())
-                    .padding(.leading, 12)
+                    .padding(.leading, 10)
                     .frame(width: slotWidth, alignment: .leading)
             }
         }
         .font(.caption.weight(.semibold).monospacedDigit())
         .foregroundStyle(.secondary)
         .frame(height: headerHeight)
-        .background(TabloStyle.background)
         .accessibilityAddTraits(.isHeader)
     }
 
-    private func channelButton(_ channel: Entry) -> some View {
-        Button { tune(channel) } label: {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(channel.channelNumber ?? "TV").font(.headline.monospacedDigit())
-                Text(channel.channel?.callSign ?? channel.channelName ?? "")
-                    .font(.caption2).lineLimit(1).foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 12)
-            .frame(width: railWidth - 10, height: rowHeight, alignment: .leading)
+    private func nowIndicator(at now: Date, start: Date) -> some View {
+        VStack(spacing: 0) {
+            Circle().fill(.orange).frame(width: 10, height: 10)
+            Rectangle().fill(.orange).frame(width: 3, height: timelineHeight - headerHeight + 4)
         }
-        .buttonStyle(.card)
-        .frame(width: railWidth, alignment: .leading)
-        .accessibilityLabel(channel.title)
-        .accessibilityHint("Watch this channel live")
+        .offset(x: position(now, from: start) - 5, y: headerHeight - 14)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private func programLane(_ channel: Entry, start: Date, end: Date, now: Date) -> some View {
-        let programs = (lineup.programs[channel.path] ?? []).filter { $0.start < end && $0.end > start }
+        let tiles = tiles(for: channel, start: start, end: end)
         return ZStack(alignment: .leading) {
             HStack(spacing: 0) {
                 ForEach(0..<slots, id: \.self) { _ in
                     Rectangle()
-                        .fill(TabloStyle.surface.opacity(0.4))
+                        .fill(TabloStyle.surface.opacity(0.42))
                         .padding(.trailing, 2)
                         .frame(width: slotWidth)
                 }
             }
             .accessibilityHidden(true)
 
-            if programs.isEmpty {
+            if tiles.isEmpty {
                 Text(lineup.loading ? "Loading listings…" : "No listings")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .padding(.leading, 12)
+                    .padding(.leading, 10)
             }
 
-            ForEach(programs) { program in
-                let leading = position(max(start, program.start), from: start)
-                let trailing = position(min(end, program.end), from: start)
-                let tileWidth = max(0, trailing - leading - 5)
-                if tileWidth >= 24 {
-                    Button { tune(channel) } label: {
-                        Text(program.title)
-                            .font(.system(size: 25, weight: program.start <= now && program.end > now ? .semibold : .medium))
-                            .lineLimit(2)
-                            .padding(.horizontal, tileWidth >= 60 ? 12 : 3)
-                            .frame(width: tileWidth, height: rowHeight, alignment: .leading)
-                            .clipped()
-                    }
-                    .buttonStyle(.card)
-                    .accessibilityLabel("\(program.title), \(channel.title)")
-                    .accessibilityValue(program.start.formatted(.dateTime.hour().minute()))
-                    .accessibilityHint("Watch this channel live")
-                    .offset(x: leading + 2)
+            HStack(spacing: 0) {
+                ForEach(tiles) { tile in
+                    Color.clear.frame(width: tile.gap)
+                    programButton(tile, channel: channel, now: now)
                 }
             }
         }
         .frame(width: timelineWidth, height: rowHeight, alignment: .leading)
+    }
+
+    private func programButton(_ tile: Tile, channel: Entry, now: Date) -> some View {
+        let selected = focusedTile == tile.id
+        let isLive = tile.program.start <= now && tile.program.end > now
+        return focusableCell(id: tile.id, action: {
+            let now = Date()
+            if tile.program.start <= now && tile.program.end > now {
+                tune(channel)
+            } else {
+                showProgram(channel, tile.program)
+            }
+        }) {
+            Text(tile.program.title)
+                .font(.system(size: 25, weight: isLive || selected ? .semibold : .medium))
+                .lineLimit(2)
+                .padding(.horizontal, min(10, tile.width / 4))
+                .frame(width: max(1, tile.width - 3), height: rowHeight, alignment: .leading)
+                .clipped()
+                .foregroundStyle(selected ? TabloStyle.background : .white)
+                .background(selected ? TabloStyle.accent : TabloStyle.surface, in: RoundedRectangle(cornerRadius: 6))
+        }
+        .onPlayPauseCommand { showProgram(channel, tile.program) }
+        .frame(width: tile.width, alignment: .leading)
+        .accessibilityLabel("\(tile.program.title), \(channel.title)")
+        .accessibilityValue(tile.program.start.formatted(.dateTime.hour().minute()))
+        .accessibilityHint(isLive ? "Select to watch, or press Play/Pause for recording options" : "Open program and recording options")
+    }
+
+    private func focusableCell<Label: View>(
+        id: String, action: @escaping () -> Void, @ViewBuilder label: () -> Label
+    ) -> some View {
+        Button(action: action) {
+            label().contentShape(Rectangle())
+        }
+            .buttonStyle(GridCellButtonStyle())
+            .focusEffectDisabled()
+            .focused($focusedTile, equals: id)
+    }
+
+    private struct GridCellButtonStyle: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .opacity(configuration.isPressed ? 0.8 : 1)
+                .focusEffectDisabled()
+        }
+    }
+
+    private func tiles(for channel: Entry, start: Date, end: Date) -> [Tile] {
+        var edge = start
+        var result: [Tile] = []
+        for program in lineup.programs[channel.path] ?? [] {
+            let leading = max(edge, program.start)
+            let trailing = min(end, program.end)
+            guard trailing > leading else { continue }
+            let width = position(trailing, from: leading)
+            guard width >= 12 else { continue }
+            result.append(Tile(program: program, gap: position(leading, from: edge), width: width))
+            edge = trailing
+        }
+        return result
     }
 
     private func position(_ date: Date, from start: Date) -> CGFloat {

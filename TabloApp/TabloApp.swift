@@ -10,10 +10,14 @@ struct TabloApp: App {
     @State private var history = PlaybackHistory()
     @AppStorage(TabloClient.hostKey) private var address = ""
 
+    private var canBrowseDVR: Bool {
+        TabloClient.isPrivateIPv4(address) || TabloClient.buildHost != nil
+    }
+
     var body: some Scene {
         WindowGroup {
             TabView {
-                if TabloClient.isConfigured {
+                if canBrowseDVR {
                     LiveTVView().id(address)
                         .tabItem { Label("Live TV", systemImage: "tv") }
                     RecordingsView().id(address)
@@ -24,6 +28,7 @@ struct TabloApp: App {
                 DVRSettingsView(address: $address)
                     .tabItem { Label("Settings", systemImage: "gearshape") }
             }
+            .id(canBrowseDVR)
             .tint(TabloStyle.accent)
             .preferredColorScheme(.dark)
             .environment(history)
@@ -531,7 +536,7 @@ struct PlaybackView: View {
         let program = currentProgram(at: Date())
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: program?.title ?? entry.subtitle ?? entry.title,
-            MPMediaItemPropertyArtist: program == nil && entry.subtitle == nil ? "TowerTap" : entry.title,
+            MPMediaItemPropertyArtist: program == nil && entry.subtitle == nil ? "OTAirloom" : entry.title,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.video.rawValue,
             MPNowPlayingInfoPropertyIsLiveStream: !isRecording,
             MPNowPlayingInfoPropertyPlaybackRate: player.rate

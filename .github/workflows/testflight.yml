@@ -1,0 +1,55 @@
+name: OTAirloom TestFlight
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Marketing version (for example, 1.0.0)
+        required: true
+        default: '1.0.0'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: otairloom-testflight
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    if: github.ref == 'refs/heads/main'
+    name: Upload ${{ matrix.platform }}
+    runs-on: xcode-27
+    environment: testflight
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ios
+            profile_secret: IOS_APP_STORE_PROFILE_BASE64
+          - platform: tvos
+            profile_secret: TVOS_APP_STORE_PROFILE_BASE64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Archive and upload
+        shell: bash
+        env:
+          APP_BUNDLE_ID: ${{ vars.APP_BUNDLE_ID }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY_BASE64: ${{ secrets.ASC_PRIVATE_KEY_BASE64 }}
+          DISTRIBUTION_CERT_BASE64: ${{ secrets.DISTRIBUTION_CERT_BASE64 }}
+          DISTRIBUTION_CERT_PASSWORD: ${{ secrets.DISTRIBUTION_CERT_PASSWORD }}
+          APP_STORE_PROFILE_BASE64: ${{ secrets[matrix.profile_secret] }}
+          MARKETING_VERSION: ${{ inputs.version }}
+        run: |
+          if (( GITHUB_RUN_ATTEMPT > 99 )); then
+            echo 'Start a new workflow run to allocate a fresh build number.' >&2
+            exit 1
+          fi
+          export BUILD_NUMBER="$((GITHUB_RUN_NUMBER * 100 + GITHUB_RUN_ATTEMPT))"
+          bash scripts/deploy-testflight.sh "${{ matrix.platform }}"
